@@ -8,10 +8,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var psql = sq.StatementBuilder.PlaceholderFormat(sq.Dollar)
-
 type Storage struct {
-	db *pgxpool.Pool
+	db      *pgxpool.Pool
+	builder sq.StatementBuilderType
 }
 
 func New(ctx context.Context, storagePath string) (*Storage, error) {
@@ -20,7 +19,7 @@ func New(ctx context.Context, storagePath string) (*Storage, error) {
 		return nil, err
 	}
 
-	return &Storage{db: pool}, nil
+	return &Storage{db: pool, builder: sq.StatementBuilder.PlaceholderFormat(sq.Dollar)}, nil
 }
 
 func (s *Storage) Close() {
@@ -29,36 +28,10 @@ func (s *Storage) Close() {
 	}
 }
 
-func (s *Storage) CreateURLsTable(ctx context.Context) error {
-	const op = "storage.postgres.CreateURlsTable"
-
-	createTableSQL := `
-	CREATE TABLE IF NOT EXISTS urls (
-	    id SERIAL PRIMARY KEY,
-	    alias TEXT NOT NULL UNIQUE,
-	    url TEXT NOT NULL
-	);`
-
-	_, err := s.db.Exec(ctx, createTableSQL)
-	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
-	}
-
-	createIndexSQL := `
-	CREATE INDEX IF NOT EXISTS idx_alias ON urls(alias);`
-
-	_, err = s.db.Exec(ctx, createIndexSQL)
-	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
-	}
-
-	return nil
-}
-
 func (s *Storage) SaveURL(ctx context.Context, urlToSave string, alias string) (int64, error) {
 	const op = "storage.postgres.SaveURL"
 
-	query, args, err := psql.
+	query, args, err := s.builder.
 		Insert("urls").
 		Columns("alias", "url").
 		Values(alias, urlToSave).
@@ -80,7 +53,7 @@ func (s *Storage) SaveURL(ctx context.Context, urlToSave string, alias string) (
 func (s *Storage) GetURL(ctx context.Context, alias string) (string, error) {
 	const op = "storage.postgres.GetURL"
 
-	query, args, err := psql.
+	query, args, err := s.builder.
 		Select("url").
 		From("urls").
 		Where(sq.Eq{"alias": alias}).
